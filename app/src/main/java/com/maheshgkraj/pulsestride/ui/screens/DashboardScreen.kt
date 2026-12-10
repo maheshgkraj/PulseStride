@@ -1,0 +1,657 @@
+﻿package com.maheshgkraj.pulsestride.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.maheshgkraj.pulsestride.data.DailyHealthEntity
+import com.maheshgkraj.pulsestride.data.UserHealthProfile
+import com.maheshgkraj.pulsestride.sensor.CadenceZone
+import com.maheshgkraj.pulsestride.sensor.LiveMetrics
+import com.maheshgkraj.pulsestride.ui.PostMealWalkState
+import com.maheshgkraj.pulsestride.ui.theme.AmberCardio
+import com.maheshgkraj.pulsestride.ui.theme.CoralAlert
+import com.maheshgkraj.pulsestride.ui.theme.CyanAccent
+import com.maheshgkraj.pulsestride.ui.theme.EmeraldPrimary
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    todayHealth: DailyHealthEntity?,
+    recentHistory: List<DailyHealthEntity>,
+    liveMetrics: LiveMetrics,
+    postMealState: PostMealWalkState,
+    userProfile: UserHealthProfile,
+    hasActivityPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onSelectWalkDuration: (Int) -> Unit,
+    onTogglePostMealWalk: () -> Unit,
+    onSaveProfile: (Float, Float, Int) -> Unit
+) {
+    var showSettingsSheet by remember { mutableStateOf(false) }
+
+    val steps = todayHealth?.steps ?: 0
+    val goal = todayHealth?.dailyGoal ?: userProfile.dailyStepGoal
+    val activeMin = todayHealth?.activeMinutes ?: 0
+    val distanceKm = (todayHealth?.distanceMeters ?: 0f) / 1000f
+    val calories = (todayHealth?.caloriesKcal ?: 0f).toInt()
+    val postMealCompleted = todayHealth?.postMealWalks ?: 0
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsWalk,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "PulseStride",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSettingsSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Calibrate Stride & Goal",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (!hasActivityPermission) {
+                PermissionBanner(onGrantClick = onRequestPermission)
+            }
+
+            if (!liveMetrics.sensorAvailable) {
+                NoSensorBanner()
+            }
+
+            // 1. Hero Step & Cadence Ring Card
+            HeroStepRingCard(
+                steps = steps,
+                goal = goal,
+                liveMetrics = liveMetrics
+            )
+
+            // 2. Three Biometric Pills (Active Cardio Min, Distance, Kcal)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BiometricMetricCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.Favorite,
+                    iconTint = AmberCardio,
+                    value = "$activeMin min",
+                    label = "Brisk Zone"
+                )
+                BiometricMetricCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.Route,
+                    iconTint = CyanAccent,
+                    value = String.format(Locale.US, "%.2f km", distanceKm),
+                    label = "Distance"
+                )
+                BiometricMetricCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.LocalFireDepartment,
+                    iconTint = CoralAlert,
+                    value = "$calories",
+                    label = "Active kcal"
+                )
+            }
+
+            // 3. Post-Meal Glucose Walk Timer Card
+            PostMealWalkCard(
+                state = postMealState,
+                completedToday = postMealCompleted,
+                onSelectDuration = onSelectWalkDuration,
+                onToggleWalk = onTogglePostMealWalk
+            )
+
+            // 4. 7-Day Consistency Chart
+            WeeklyConsistencyCard(
+                history = recentHistory,
+                defaultGoal = goal
+            )
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showSettingsSheet) {
+        ProfileCalibrationSheet(
+            profile = userProfile,
+            onDismiss = { showSettingsSheet = false },
+            onSave = { h, w, g ->
+                onSaveProfile(h, w, g)
+                showSettingsSheet = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionBanner(onGrantClick: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = CoralAlert.copy(alpha = 0.16f)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Physical Activity Permission Needed",
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+                Text(
+                    "Allow sensor access so PulseStride can count steps in the background.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Button(
+                onClick = onGrantClick,
+                colors = ButtonDefaults.buttonColors(containerColor = CoralAlert)
+            ) {
+                Text("Allow", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoSensorBanner() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = AmberCardio.copy(alpha = 0.16f)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Text(
+            text = "Hardware step counter sensor was not detected on this device.",
+            modifier = Modifier.padding(14.dp),
+            color = AmberCardio,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+private fun HeroStepRingCard(
+    steps: Int,
+    goal: Int,
+    liveMetrics: LiveMetrics
+) {
+    val progress = (steps.toFloat() / goal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 700),
+        label = "step_ring"
+    )
+
+    val zoneColor = when (liveMetrics.zone) {
+        CadenceZone.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+        CadenceZone.CASUAL -> CyanAccent
+        CadenceZone.BRISK -> EmeraldPrimary
+        CadenceZone.CARDIO -> AmberCardio
+    }
+
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Live Cadence Zone Badge
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(zoneColor.copy(alpha = 0.15f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(zoneColor)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (liveMetrics.currentSpm > 0) {
+                        "${liveMetrics.zone.label} • ${liveMetrics.currentSpm} SPM"
+                    } else {
+                        "Hardware Sensor Active • Ready"
+                    },
+                    color = zoneColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // Circular Progress Gauge
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(210.dp)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 18.dp.toPx()
+                    val diameter = size.minDimension - strokeWidth
+                    val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                    val arcSize = Size(diameter, diameter)
+
+                    drawArc(
+                        color = Color(0xFF1E293B),
+                        startAngle = 135f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(EmeraldPrimary, CyanAccent, EmeraldPrimary)),
+                        startAngle = 135f,
+                        sweepAngle = 270f * animatedProgress,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = String.format(Locale.US, "%,d", steps),
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "of %,d steps".format(Locale.US, goal),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiometricMetricCard(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    iconTint: Color,
+    value: String,
+    label: String
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = value,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PostMealWalkCard(
+    state: PostMealWalkState,
+    completedToday: Int,
+    onSelectDuration: (Int) -> Unit,
+    onToggleWalk: () -> Unit
+) {
+    val mins = state.remainingSeconds / 60
+    val secs = state.remainingSeconds % 60
+    val timeText = String.format(Locale.US, "%02d:%02d", mins, secs)
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Post-Meal Glucose Walk",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Brisk walk after meals supports healthy blood sugar",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = EmeraldPrimary.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "$completedToday done today",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = EmeraldPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Duration Selector Chips (10 / 15 / 20 min)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(10, 15, 20).forEach { duration ->
+                    val selected = state.selectedDurationMinutes == duration
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectDuration(duration) },
+                        enabled = !state.isRunning,
+                        label = { Text("$duration min") }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = timeText,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (state.isRunning) EmeraldPrimary else Color.White
+                    )
+                    if (state.isRunning) {
+                        Text(
+                            text = "+${state.stepsDuringWalk} steps in this session",
+                            fontSize = 12.sp,
+                            color = CyanAccent
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onToggleWalk,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.isRunning) CoralAlert else EmeraldPrimary
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (state.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = if (state.isRunning) Color.White else Color(0xFF022C22)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (state.isRunning) "Stop" else "Start Walk",
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.isRunning) Color.White else Color(0xFF022C22)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyConsistencyCard(
+    history: List<DailyHealthEntity>,
+    defaultGoal: Int
+) {
+    val mapByDate = remember(history) { history.associateBy { it.date } }
+    val last7Days = remember {
+        (6 downTo 0).map { offset -> LocalDate.now().minusDays(offset.toLong()) }
+    }
+    val activeDaysCount = last7Days.count { date ->
+        val entry = mapByDate[date.toString()]
+        (entry?.steps ?: 0) >= (entry?.dailyGoal ?: defaultGoal) * 0.75f
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "7-Day Consistency",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "$activeDaysCount / 7 active days",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CyanAccent
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                last7Days.forEach { date ->
+                    val entry = mapByDate[date.toString()]
+                    val steps = entry?.steps ?: 0
+                    val goal = entry?.dailyGoal ?: defaultGoal
+                    val ratio = (steps.toFloat() / goal.coerceAtLeast(1)).coerceIn(0.06f, 1f)
+                    val isToday = date == LocalDate.now()
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(20.dp)
+                                .height((86 * ratio).dp)
+                                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                .background(
+                                    if (steps >= goal) EmeraldPrimary
+                                    else if (isToday) CyanAccent
+                                    else Color(0xFF334155)
+                                )
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US).take(2),
+                            fontSize = 11.sp,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isToday) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileCalibrationSheet(
+    profile: UserHealthProfile,
+    onDismiss: () -> Unit,
+    onSave: (Float, Float, Int) -> Unit
+) {
+    var heightText by remember { mutableStateOf(profile.heightCm.toInt().toString()) }
+    var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
+    var goalText by remember { mutableStateOf(profile.dailyStepGoal.toString()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Stride & Health Calibration",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = "Height calibrates your stride distance; weight calibrates active calories.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = heightText,
+                onValueChange = { heightText = it.filter(Char::isDigit) },
+                label = { Text("Height (cm)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = weightText,
+                onValueChange = { weightText = it.filter(Char::isDigit) },
+                label = { Text("Weight (kg)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = goalText,
+                onValueChange = { goalText = it.filter(Char::isDigit) },
+                label = { Text("Daily Step Goal") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                onClick = {
+                    val h = (heightText.toFloatOrNull() ?: 170f).coerceIn(100f, 230f)
+                    val w = (weightText.toFloatOrNull() ?: 72f).coerceIn(30f, 250f)
+                    val g = (goalText.toIntOrNull() ?: 8000).coerceIn(1000, 50000)
+                    onSave(h, w, g)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+            ) {
+                Text("Save Calibration", color = Color(0xFF022C22), fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}

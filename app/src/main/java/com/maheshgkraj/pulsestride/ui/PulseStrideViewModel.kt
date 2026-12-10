@@ -1,0 +1,160 @@
+﻿package com.maheshgkraj.pulsestride.ui
+
+import android.app.Application
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.maheshgkraj.pulsestride.data.DailyHealthEntity
+import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
+import com.maheshgkraj.pulsestride.data.StepPreferences
+import com.maheshgkraj.pulsestride.data.UserHealthProfile
+import com.maheshgkraj.pulsestride.sensor.LiveMetrics
+import com.maheshgkraj.pulsestride.sensor.StepSensorManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+data class PostMealWalkState(
+    val isRunning: Boolean = false,
+    val selectedDurationMinutes: Int = 10,
+    val remainingSeconds: Int = 600,
+    val stepsDuringWalk: Int = 0
+)
+
+class PulseStrideViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val dao = PulseStrideDatabase.getInstance(application).healthDao()
+    private val prefs = StepPreferences(application)
+    private val foregroundSensor = StepSensorManager(application)
+
+    private val todayStr: String
+        get() = LocalDate.now().toString()
+
+    val todayHealth: StateFlow<DailyHealthEntity?> = dao.observeDay(todayStr)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(7)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val liveMetrics: StateFlow<LiveMetrics> = foregroundSensor.liveMetrics
+
+    private val _userProfile = MutableStateFlow(UserHealthProfile())
+    val userProfile: StateFlow<UserHealthProfile> = _userProfile.asStateFlow()
+
+    private val _postMealState = MutableStateFlow(PostMealWalkState())
+    val postMealState: StateFlow<PostMealWalkState> = _postMealState.asStateFlow()
+
+    private var walkTimerJob: Job? = null
+    private var walkBaselineSteps: Int = 0
+
+    init {
+        foregroundSensor.startListening()
+        viewModelScope.launch {
+            _userProfile.value = prefs.getUserProfile()
+        }
+    }
+
+    fun selectPostMealDuration(minutes: Int) {
+        if (_postMealState.value.isRunning) return
+        _postMealState.value = PostMealWalkState(
+            isRunning = false,
+            selectedDurationMinutes = minutes,
+            remainingSeconds = minutes * 60,
+            stepsDuringWalk = 0
+        )
+    }
+
+    fun togglePostMealWalk() {
+        val current = _postMealState.value
+        if (current.isRunning) {
+            walkTimerJob?.cancel()
+            _postMealState.value = current.copy(
+                isRunning = false,
+                remainingSeconds = current.selectedDurationMinutes * 60
+            )
+            return
+        }
+
+        walkBaselineSteps = todayHealth.value?.steps ?: 0
+        val totalSeconds = current.selectedDurationMinutes * 60
+        _postMealState.value = current.copy(
+            isRunning = true,
+            remainingSeconds = totalSeconds,
+            stepsDuringWalk = 0
+        )
+
+        walkTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (isActive && remaining > 0) {
+                delay(1000L)
+                remaining--
+                val currentTotalSteps = todayHealth.value?.steps ?: walkBaselineSteps
+                val walkSteps = (currentTotalSteps - walkBaselineSteps).coerceAtLeast(0)
+                _postMealState.value = _postMealState.value.copy(
+                    remainingSeconds = remaining,
+                    stepsDuringWalk = walkSteps
+                )
+            }
+            if (remaining == 0) {
+                completePostMealWalk()
+            }
+        }
+    }
+
+    private suspend fun completePostMealWalk() {
+        triggerCompletionHaptic()
+        val today = todayStr
+        if (dao.getDay(today) == null) {
+            dao.upsertDay(DailyHealthEntity(date = today, dailyGoal = _userProfile.value.dailyStepGoal))
+        }
+        dao.incrementPostMealWalk(today)
+        val duration = _postMealState.value.selectedDurationMinutes
+        _postMealState.value = PostMealWalkState(
+            isRunning = false,
+            selectedDurationMinutes = duration,
+            remainingSeconds = duration * 60,
+            stepsDuringWalk = 0
+        )
+    }
+
+    fun saveProfile(heightCm: Float, weightKg: Float, dailyGoal: Int) {
+        viewModelScope.launch {
+            prefs.saveUserProfile(heightCm, weightKg, dailyGoal)
+            _userProfile.value = UserHealthProfile(heightCm, weightKg, dailyGoal)
+            val existing = dao.getDay(todayStr)
+            if (existing != null) {
+                dao.upsertDay(existing.copy(dailyGoal = dailyGoal))
+            } else {
+                dao.upsertDay(DailyHealthEntity(date = todayStr, dailyGoal = dailyGoal))
+            }
+        }
+    }
+
+    private fun triggerCompletionHaptic() {
+        val ctx = getApplication<Application>()
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val mgr = ctx.getSystemService(VibratorManager::class.java)
+            mgr?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Vibrator::class.java)
+        }
+        vibrator?.vibrate(VibrationEffect.createOneShot(450, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    override fun onCleared() {
+        foregroundSensor.stopListening()
+        walkTimerJob?.cancel()
+        super.onCleared()
+    }
+}
