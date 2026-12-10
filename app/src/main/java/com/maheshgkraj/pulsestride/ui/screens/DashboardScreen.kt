@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ fun DashboardScreen(
     userProfile: UserHealthProfile,
     hasActivityPermission: Boolean,
     onRequestPermission: () -> Unit,
+    onExportCsv: () -> Unit,
     onSelectWalkDuration: (Int) -> Unit,
     onTogglePostMealWalk: () -> Unit,
     onSelectIntervalMinutes: (Int) -> Unit,
@@ -90,6 +92,13 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onExportCsv) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Export Health CSV",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = { showSettingsSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,

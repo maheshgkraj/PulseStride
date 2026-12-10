@@ -1,12 +1,14 @@
 ﻿package com.maheshgkraj.pulsestride.ui
 
 import android.app.Application
+import android.content.Intent
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.maheshgkraj.pulsestride.data.CsvReportExporter
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
@@ -18,9 +20,12 @@ import com.maheshgkraj.pulsestride.sensor.LiveMetrics
 import com.maheshgkraj.pulsestride.sensor.StepSensorManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -40,6 +45,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     private val prefs = StepPreferences(application)
     private val foregroundSensor = StepSensorManager(application)
     private val intervalCoach = IntervalWalkCoach(application)
+    private val csvExporter = CsvReportExporter(application)
 
     private val todayStr: String
         get() = LocalDate.now().toString()
@@ -61,6 +67,9 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     private val _intervalState = MutableStateFlow(IntervalCoachState())
     val intervalState: StateFlow<IntervalCoachState> = _intervalState.asStateFlow()
 
+    private val _shareIntent = MutableSharedFlow<Intent?>()
+    val shareIntent: SharedFlow<Intent?> = _shareIntent.asSharedFlow()
+
     private var walkTimerJob: Job? = null
     private var intervalTimerJob: Job? = null
     private var walkBaselineSteps: Int = 0
@@ -69,6 +78,13 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         foregroundSensor.startListening()
         viewModelScope.launch {
             _userProfile.value = prefs.getUserProfile()
+        }
+    }
+
+    fun exportCsvReport() {
+        viewModelScope.launch {
+            val intent = csvExporter.exportAllLogs(dao)
+            _shareIntent.emit(intent)
         }
     }
 

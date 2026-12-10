@@ -1,9 +1,11 @@
 ﻿package com.maheshgkraj.pulsestride
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -29,6 +31,20 @@ class MainActivity : ComponentActivity() {
                 val postMealState by vm.postMealState.collectAsState()
                 val intervalState by vm.intervalState.collectAsState()
                 val userProfile by vm.userProfile.collectAsState()
+
+                LaunchedEffect(Unit) {
+                    vm.shareIntent.collect { intent ->
+                        if (intent != null) {
+                            startActivity(Intent.createChooser(intent, "Share Health Report CSV"))
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "No step logs recorded yet to export.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
 
                 var hasActivityPermission by remember {
                     mutableStateOf(checkActivityRecognitionPermission())
@@ -90,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             permissionLauncher.launch(perms.toTypedArray())
                         }
                     },
+                    onExportCsv = vm::exportCsvReport,
                     onSelectWalkDuration = vm::selectPostMealDuration,
                     onTogglePostMealWalk = vm::togglePostMealWalk,
                     onSelectIntervalMinutes = vm::selectIntervalTotalMinutes,

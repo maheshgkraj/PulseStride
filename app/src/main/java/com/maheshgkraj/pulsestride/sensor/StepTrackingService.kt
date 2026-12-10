@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 
 class StepTrackingService : Service() {
 
@@ -30,6 +31,7 @@ class StepTrackingService : Service() {
         const val ALERT_CHANNEL_ID = "pulsestride_sedentary_alerts"
         const val NOTIFICATION_ID = 1001
         const val SEDENTARY_NOTIFICATION_ID = 1002
+        const val EVENING_NUDGE_NOTIFICATION_ID = 1003
 
         fun start(context: Context) {
             val intent = Intent(context, StepTrackingService::class.java)
@@ -41,6 +43,7 @@ class StepTrackingService : Service() {
     private lateinit var sensorManager: StepSensorManager
     private lateinit var prefs: StepPreferences
     private var lastSedentaryAlertMs = 0L
+    private var lastEveningNudgeDate = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -51,7 +54,6 @@ class StepTrackingService : Service() {
         startForeground(NOTIFICATION_ID, buildLiveNotification(0, 8000, CadenceZone.IDLE))
         sensorManager.startListening()
 
-        // Observe today's steps and keep the persistent notification updated
         serviceScope.launch {
             val dao = PulseStrideDatabase.getInstance(applicationContext).healthDao()
             val today = LocalDate.now().toString()
@@ -64,11 +66,12 @@ class StepTrackingService : Service() {
             }
         }
 
-        // Check every 10 minutes if user has been inactive for 50+ minutes during daytime (8 AM - 9 PM)
+        // Check every 10 minutes for sedentary blocks and smart evening goal nudges
         serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(10 * 60 * 1000L)
                 checkSedentaryState()
+                checkEveningGoalNudge()
             }
         }
     }
@@ -92,6 +95,46 @@ class StepTrackingService : Service() {
                 .setAutoCancel(true)
                 .build()
             manager.notify(SEDENTARY_NOTIFICATION_ID, alert)
+        }
+    }
+
+    private suspend fun checkEveningGoalNudge() {
+        val nowTime = LocalTime.now()
+        val isEveningWindow = (nowTime.hour == 19 && nowTime.minute >= 30) || (nowTime.hour == 20 && nowTime.minute <= 30)
+        if (!isEveningWindow) return
+
+        val todayStr = LocalDate.now().toString()
+        if (lastEveningNudgeDate == todayStr) return
+
+        val dao = PulseStrideDatabase.getInstance(applicationContext).healthDao()
+        val day = dao.getDay(todayStr) ?: return
+        val remaining = day.dailyGoal - day.steps
+
+        // Nudge only when within 2,000 steps of goal
+        if (remaining in 1..2000) {
+            lastEveningNudgeDate = todayStr
+            val approxMinutes = (remaining / 100).coerceAtLeast(2)
+            val openAppIntent = Intent(this, MainActivity::class.java)
+            val pendingIntent = PendingIntent.getActivity(
+                this, 1, openAppIntent, PendingIntent.FLAG_IMMUTABLE
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            val nudge = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_directions)
+                .setContentTitle("Almost at your daily goal")
+                .setContentText(
+                    String.format(
+                        Locale.US,
+                        "%,d steps left today—about %d brisk minutes gets you there.",
+                        remaining,
+                        approxMinutes
+                    )
+                )
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(EVENING_NUDGE_NOTIFICATION_ID, nudge)
         }
     }
 
@@ -132,10 +175,10 @@ class StepTrackingService : Service() {
 
         val alertChannel = NotificationChannel(
             ALERT_CHANNEL_ID,
-            "Sedentary Movement Reminders",
+            "Movement & Goal Nudges",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Gentle nudges after 50 minutes of inactivity"
+            description = "50-minute sedentary reminders and evening goal nudges"
         }
 
         manager.createNotificationChannel(liveChannel)
