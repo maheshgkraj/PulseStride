@@ -27,8 +27,38 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --max-workers=2 --stacktrace
 
+      - name: Decode Release Keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.PULSESTRIDE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/release-upload.jks
+          fi
+
+      - name: Build Release AAB
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -f "app/release-upload.jks" ]; then
+            gradle bundleRelease --no-daemon --max-workers=2 \
+              -Pandroid.injected.signing.store.file=$(pwd)/app/release-upload.jks \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASS"
+          else
+            gradle bundleRelease --no-daemon --max-workers=2
+          fi
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: PulseStride-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseStride-release-aab
+          path: app/build/outputs/bundle/release/*.aab

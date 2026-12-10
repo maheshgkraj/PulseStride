@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
                 val recentHistory by vm.recentHistory.collectAsState()
                 val liveMetrics by vm.liveMetrics.collectAsState()
                 val postMealState by vm.postMealState.collectAsState()
+                val intervalState by vm.intervalState.collectAsState()
                 val userProfile by vm.userProfile.collectAsState()
 
                 var hasActivityPermission by remember {
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     recentHistory = recentHistory,
                     liveMetrics = liveMetrics,
                     postMealState = postMealState,
+                    intervalState = intervalState,
                     userProfile = userProfile,
                     hasActivityPermission = hasActivityPermission,
                     onRequestPermission = {
@@ -90,6 +92,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onSelectWalkDuration = vm::selectPostMealDuration,
                     onTogglePostMealWalk = vm::togglePostMealWalk,
+                    onSelectIntervalMinutes = vm::selectIntervalTotalMinutes,
+                    onToggleIntervalWorkout = vm::toggleIntervalWorkout,
                     onSaveProfile = vm::saveProfile
                 )
             }

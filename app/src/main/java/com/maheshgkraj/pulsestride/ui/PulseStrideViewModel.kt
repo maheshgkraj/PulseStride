@@ -11,6 +11,9 @@ import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
+import com.maheshgkraj.pulsestride.sensor.IntervalCoachState
+import com.maheshgkraj.pulsestride.sensor.IntervalPhase
+import com.maheshgkraj.pulsestride.sensor.IntervalWalkCoach
 import com.maheshgkraj.pulsestride.sensor.LiveMetrics
 import com.maheshgkraj.pulsestride.sensor.StepSensorManager
 import kotlinx.coroutines.Job
@@ -36,6 +39,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     private val dao = PulseStrideDatabase.getInstance(application).healthDao()
     private val prefs = StepPreferences(application)
     private val foregroundSensor = StepSensorManager(application)
+    private val intervalCoach = IntervalWalkCoach(application)
 
     private val todayStr: String
         get() = LocalDate.now().toString()
@@ -54,7 +58,11 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     private val _postMealState = MutableStateFlow(PostMealWalkState())
     val postMealState: StateFlow<PostMealWalkState> = _postMealState.asStateFlow()
 
+    private val _intervalState = MutableStateFlow(IntervalCoachState())
+    val intervalState: StateFlow<IntervalCoachState> = _intervalState.asStateFlow()
+
     private var walkTimerJob: Job? = null
+    private var intervalTimerJob: Job? = null
     private var walkBaselineSteps: Int = 0
 
     init {
@@ -113,6 +121,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
 
     private suspend fun completePostMealWalk() {
         triggerCompletionHaptic()
+        intervalCoach.speak("Post-meal walk complete. Great job supporting your metabolism.")
         val today = todayStr
         if (dao.getDay(today) == null) {
             dao.upsertDay(DailyHealthEntity(date = today, dailyGoal = _userProfile.value.dailyStepGoal))
@@ -125,6 +134,97 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
             remainingSeconds = duration * 60,
             stepsDuringWalk = 0
         )
+    }
+
+    fun selectIntervalTotalMinutes(minutes: Int) {
+        if (_intervalState.value.isRunning) return
+        val cycles = (minutes / 6).coerceAtLeast(1)
+        _intervalState.value = IntervalCoachState(
+            isRunning = false,
+            totalMinutes = minutes,
+            remainingSeconds = minutes * 60,
+            phaseRemainingSeconds = 180,
+            phase = IntervalPhase.BRISK,
+            cycleNumber = 1,
+            totalCycles = cycles
+        )
+    }
+
+    fun toggleIntervalWorkout() {
+        val current = _intervalState.value
+        if (current.isRunning) {
+            intervalTimerJob?.cancel()
+            _intervalState.value = IntervalCoachState(
+                isRunning = false,
+                totalMinutes = current.totalMinutes,
+                remainingSeconds = current.totalMinutes * 60,
+                phaseRemainingSeconds = 180,
+                phase = IntervalPhase.BRISK,
+                cycleNumber = 1,
+                totalCycles = current.totalCycles
+            )
+            return
+        }
+
+        val totalSec = current.totalMinutes * 60
+        var phase = IntervalPhase.BRISK
+        var phaseLeft = 180
+        var cycle = 1
+
+        _intervalState.value = current.copy(
+            isRunning = true,
+            remainingSeconds = totalSec,
+            phaseRemainingSeconds = phaseLeft,
+            phase = phase,
+            cycleNumber = cycle
+        )
+        intervalCoach.speak("Cycle $cycle. Brisk pace for three minutes.")
+
+        intervalTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (isActive && remaining > 0) {
+                delay(1000L)
+                remaining--
+                phaseLeft--
+
+                if (phaseLeft <= 0 && remaining > 0) {
+                    if (phase == IntervalPhase.BRISK) {
+                        phase = IntervalPhase.RECOVERY
+                        phaseLeft = 180
+                        triggerCompletionHaptic()
+                        intervalCoach.speak("Easy recovery pace for three minutes.")
+                    } else {
+                        phase = IntervalPhase.BRISK
+                        phaseLeft = 180
+                        cycle = (cycle + 1).coerceAtMost(current.totalCycles)
+                        triggerCompletionHaptic()
+                        intervalCoach.speak("Cycle $cycle. Brisk pace for three minutes.")
+                    }
+                }
+
+                _intervalState.value = _intervalState.value.copy(
+                    remainingSeconds = remaining,
+                    phaseRemainingSeconds = phaseLeft.coerceAtLeast(0),
+                    phase = phase,
+                    cycleNumber = cycle
+                )
+            }
+
+            if (remaining == 0) {
+                delay(1500L)
+                triggerCompletionHaptic()
+                intervalCoach.speak("Interval walking session finished. Well done.")
+                _intervalState.value = IntervalCoachState(
+                    isRunning = false,
+                    totalMinutes = current.totalMinutes,
+                    remainingSeconds = current.totalMinutes * 60,
+                    phaseRemainingSeconds = 180,
+                    phase = IntervalPhase.BRISK,
+                    cycleNumber = 1,
+                    totalCycles = current.totalCycles
+                )
+            }
+        }
     }
 
     fun saveProfile(heightCm: Float, weightKg: Float, dailyGoal: Int) {
@@ -154,7 +254,9 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         foregroundSensor.stopListening()
+        intervalCoach.shutdown()
         walkTimerJob?.cancel()
+        intervalTimerJob?.cancel()
         super.onCleared()
     }
 }

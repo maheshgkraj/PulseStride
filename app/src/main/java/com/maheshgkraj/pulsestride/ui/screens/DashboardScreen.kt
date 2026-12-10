@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
 import com.maheshgkraj.pulsestride.sensor.CadenceZone
+import com.maheshgkraj.pulsestride.sensor.IntervalCoachState
+import com.maheshgkraj.pulsestride.sensor.IntervalPhase
 import com.maheshgkraj.pulsestride.sensor.LiveMetrics
 import com.maheshgkraj.pulsestride.ui.PostMealWalkState
 import com.maheshgkraj.pulsestride.ui.theme.AmberCardio
@@ -49,11 +51,14 @@ fun DashboardScreen(
     recentHistory: List<DailyHealthEntity>,
     liveMetrics: LiveMetrics,
     postMealState: PostMealWalkState,
+    intervalState: IntervalCoachState,
     userProfile: UserHealthProfile,
     hasActivityPermission: Boolean,
     onRequestPermission: () -> Unit,
     onSelectWalkDuration: (Int) -> Unit,
     onTogglePostMealWalk: () -> Unit,
+    onSelectIntervalMinutes: (Int) -> Unit,
+    onToggleIntervalWorkout: () -> Unit,
     onSaveProfile: (Float, Float, Int) -> Unit
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -156,6 +161,12 @@ fun DashboardScreen(
                 onToggleWalk = onTogglePostMealWalk
             )
 
+            IntervalWalkingCard(
+                state = intervalState,
+                onSelectMinutes = onSelectIntervalMinutes,
+                onToggleWorkout = onToggleIntervalWorkout
+            )
+
             WeeklyConsistencyCard(
                 history = recentHistory,
                 defaultGoal = goal
@@ -174,6 +185,113 @@ fun DashboardScreen(
                 showSettingsSheet = false
             }
         )
+    }
+}
+
+@Composable
+private fun IntervalWalkingCard(
+    state: IntervalCoachState,
+    onSelectMinutes: (Int) -> Unit,
+    onToggleWorkout: () -> Unit
+) {
+    val phaseMins = state.phaseRemainingSeconds / 60
+    val phaseSecs = state.phaseRemainingSeconds % 60
+    val phaseTimeText = String.format(Locale.US, "%02d:%02d", phaseMins, phaseSecs)
+
+    val phaseColor = when (state.phase) {
+        IntervalPhase.BRISK -> AmberCardio
+        IntervalPhase.RECOVERY -> CyanAccent
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Japanese Interval Walking",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Alternate 3m brisk pace & 3m easy recovery with voice cues",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = phaseColor.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "Cycle ${state.cycleNumber}/${state.totalCycles}",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = phaseColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(18, 24, 30).forEach { mins ->
+                    FilterChip(
+                        selected = state.totalMinutes == mins,
+                        onClick = { onSelectMinutes(mins) },
+                        enabled = !state.isRunning,
+                        label = { Text("$mins min") }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${state.phase.title} • $phaseTimeText",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = phaseColor
+                    )
+                    Text(
+                        text = state.phase.targetCadenceHint,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                Button(
+                    onClick = onToggleWorkout,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.isRunning) CoralAlert else CyanAccent
+                    )
+                ) {
+                    Text(
+                        text = if (state.isRunning) "Stop" else "Coach",
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.isRunning) Color.White else Color(0xFF082F49)
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -54,6 +54,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
 
+    // Jetpack Glance Home-Screen Widget
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.glance:glance-material3:1.1.1")
+
     // Room Database (Offline-First Health Logs)
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
