@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,7 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +25,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -71,10 +71,10 @@ fun DashboardScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.DirectionsWalk,
+                            imageVector = Icons.Rounded.Favorite,
                             contentDescription = null,
                             tint = EmeraldPrimary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -87,7 +87,7 @@ fun DashboardScreen(
                 actions = {
                     IconButton(onClick = { showSettingsSheet = true }) {
                         Icon(
-                            imageVector = Icons.Rounded.Tune,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = "Calibrate Stride & Goal",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -116,42 +116,39 @@ fun DashboardScreen(
                 NoSensorBanner()
             }
 
-            // 1. Hero Step & Cadence Ring Card
             HeroStepRingCard(
                 steps = steps,
                 goal = goal,
                 liveMetrics = liveMetrics
             )
 
-            // 2. Three Biometric Pills (Active Cardio Min, Distance, Kcal)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 BiometricMetricCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Favorite,
-                    iconTint = AmberCardio,
+                    dotColor = AmberCardio,
+                    tag = "CARDIO",
                     value = "$activeMin min",
                     label = "Brisk Zone"
                 )
                 BiometricMetricCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Route,
-                    iconTint = CyanAccent,
+                    dotColor = CyanAccent,
+                    tag = "DIST",
                     value = String.format(Locale.US, "%.2f km", distanceKm),
                     label = "Distance"
                 )
                 BiometricMetricCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.LocalFireDepartment,
-                    iconTint = CoralAlert,
+                    dotColor = CoralAlert,
+                    tag = "BURN",
                     value = "$calories",
                     label = "Active kcal"
                 )
             }
 
-            // 3. Post-Meal Glucose Walk Timer Card
             PostMealWalkCard(
                 state = postMealState,
                 completedToday = postMealCompleted,
@@ -159,7 +156,6 @@ fun DashboardScreen(
                 onToggleWalk = onTogglePostMealWalk
             )
 
-            // 4. 7-Day Consistency Chart
             WeeklyConsistencyCard(
                 history = recentHistory,
                 defaultGoal = goal
@@ -263,7 +259,6 @@ private fun HeroStepRingCard(
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Live Cadence Zone Badge
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -292,7 +287,6 @@ private fun HeroStepRingCard(
 
             Spacer(Modifier.height(20.dp))
 
-            // Circular Progress Gauge
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(210.dp)) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokeWidth = 18.dp.toPx()
@@ -349,8 +343,8 @@ private fun HeroStepRingCard(
 @Composable
 private fun BiometricMetricCard(
     modifier: Modifier = Modifier,
-    icon: ImageVector,
-    iconTint: Color,
+    dotColor: Color,
+    tag: String,
     value: String,
     label: String
 ) {
@@ -363,12 +357,21 @@ private fun BiometricMetricCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = tag,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = dotColor
+                )
+            }
             Text(
                 text = value,
                 fontWeight = FontWeight.Bold,
@@ -437,7 +440,6 @@ private fun PostMealWalkCard(
                 }
             }
 
-            // Duration Selector Chips (10 / 15 / 20 min)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(10, 15, 20).forEach { duration ->
                     val selected = state.selectedDurationMinutes == duration
@@ -478,12 +480,14 @@ private fun PostMealWalkCard(
                         containerColor = if (state.isRunning) CoralAlert else EmeraldPrimary
                     )
                 ) {
-                    Icon(
-                        imageVector = if (state.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = if (state.isRunning) Color.White else Color(0xFF022C22)
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    if (!state.isRunning) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color(0xFF022C22)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(
                         text = if (state.isRunning) "Stop" else "Start Walk",
                         fontWeight = FontWeight.Bold,
