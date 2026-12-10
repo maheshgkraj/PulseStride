@@ -51,7 +51,7 @@ class StepTrackingService : Service() {
         sensorManager = StepSensorManager(this)
         prefs = StepPreferences(this)
 
-        startForeground(NOTIFICATION_ID, buildLiveNotification(0, 8000, CadenceZone.IDLE))
+        startForeground(NOTIFICATION_ID, buildLiveNotification(0, 8000, 0, 0f, CadenceZone.IDLE))
         sensorManager.startListening()
 
         serviceScope.launch {
@@ -60,13 +60,17 @@ class StepTrackingService : Service() {
             dao.observeDay(today).collectLatest { day ->
                 val steps = day?.steps ?: 0
                 val goal = day?.dailyGoal ?: 8000
+                val kcal = (day?.caloriesKcal ?: 0f).toInt()
+                val distKm = (day?.distanceMeters ?: 0f) / 1000f
                 val zone = sensorManager.liveMetrics.value.zone
                 val manager = getSystemService(NotificationManager::class.java)
-                manager.notify(NOTIFICATION_ID, buildLiveNotification(steps, goal, zone))
+                manager.notify(
+                    NOTIFICATION_ID,
+                    buildLiveNotification(steps, goal, kcal, distKm, zone)
+                )
             }
         }
 
-        // Check every 10 minutes for sedentary blocks and smart evening goal nudges
         serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(10 * 60 * 1000L)
@@ -110,7 +114,6 @@ class StepTrackingService : Service() {
         val day = dao.getDay(todayStr) ?: return
         val remaining = day.dailyGoal - day.steps
 
-        // Nudge only when within 2,000 steps of goal
         if (remaining in 1..2000) {
             lastEveningNudgeDate = todayStr
             val approxMinutes = (remaining / 100).coerceAtLeast(2)
@@ -138,22 +141,29 @@ class StepTrackingService : Service() {
         }
     }
 
-    private fun buildLiveNotification(steps: Int, goal: Int, zone: CadenceZone): Notification {
+    private fun buildLiveNotification(
+        steps: Int,
+        goal: Int,
+        kcal: Int,
+        distKm: Float,
+        zone: CadenceZone
+    ): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this, 0, openAppIntent, PendingIntent.FLAG_IMMUTABLE
         )
 
         val percent = ((steps.toFloat() / goal.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100)
+        val title = String.format(Locale.US, "%,d steps • %d kcal", steps, kcal)
         val statusText = if (zone == CadenceZone.IDLE) {
-            "$percent% of $goal daily goal"
+            String.format(Locale.US, "%.2f km • %d%% of %,d goal", distKm, percent, goal)
         } else {
-            "${zone.label} • $percent% of goal"
+            String.format(Locale.US, "%.2f km • %s (%d%%)", distKm, zone.label, percent)
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle("$steps steps today")
+            .setContentTitle(title)
             .setContentText(statusText)
             .setProgress(goal, steps.coerceAtMost(goal), false)
             .setOngoing(true)
@@ -169,7 +179,7 @@ class StepTrackingService : Service() {
             "Live Step Counter",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Shows real-time step count and cadence progress"
+            description = "Shows real-time step count, calories burned, and cadence progress"
             setShowBadge(false)
         }
 
