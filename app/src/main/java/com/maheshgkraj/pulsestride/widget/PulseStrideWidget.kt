@@ -11,7 +11,14 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.layout.*
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -55,7 +62,7 @@ private fun PulseStrideWidgetContent(
             .padding(14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
                 text = "PULSESTRIDE",
                 style = TextStyle(
@@ -64,6 +71,7 @@ private fun PulseStrideWidgetContent(
                     fontWeight = FontWeight.Bold
                 )
             )
+            Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
                 text = String.format(Locale.US, "%,d steps", steps),
                 style = TextStyle(
@@ -72,12 +80,14 @@ private fun PulseStrideWidgetContent(
                     fontWeight = FontWeight.Bold
                 )
             )
+            Spacer(modifier = GlanceModifier.height(6.dp))
             LinearProgressIndicator(
                 progress = progress,
                 modifier = GlanceModifier.fillMaxWidth().height(8.dp),
                 color = ColorProvider(Color(0xFF10B981)),
                 backgroundColor = ColorProvider(Color(0xFF1E293B))
             )
+            Spacer(modifier = GlanceModifier.height(6.dp))
             Text(
                 text = "${(progress * 100).toInt()}% of %,d • $briskMin brisk min".format(Locale.US, goal),
                 style = TextStyle(
