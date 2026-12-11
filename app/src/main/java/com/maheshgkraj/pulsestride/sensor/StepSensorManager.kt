@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.util.Log
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
@@ -36,6 +37,8 @@ data class LiveMetrics(
 class StepSensorManager private constructor(context: Context) : SensorEventListener {
 
     companion object {
+        private const val TAG = "StepSensorManager"
+
         @Volatile
         private var INSTANCE: StepSensorManager? = null
 
@@ -64,11 +67,14 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
 
     @Synchronized
     fun startListening() {
-        if (isRegistered) return
-        stepSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            isRegistered = true
+        if (stepSensor == null) {
+            Log.w(TAG, "TYPE_STEP_COUNTER is null on this device")
+            return
         }
+        if (isRegistered) return
+        val ok = sensorManager.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_UI)
+        isRegistered = ok
+        Log.d(TAG, "Registered TYPE_STEP_COUNTER listener (SENSOR_DELAY_UI): $ok")
     }
 
     @Synchronized
@@ -76,6 +82,7 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
         if (!isRegistered) return
         sensorManager.unregisterListener(this)
         isRegistered = false
+        Log.d(TAG, "Unregistered TYPE_STEP_COUNTER listener")
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -116,16 +123,15 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
             val lastDate = prefs.getLastActiveDate()
             val lastTotal = prefs.getLastSensorTotal()
 
-            // First run initialization: anchor baseline to current hardware sensor total
             if (lastTotal < 0f) {
                 prefs.setLastSensorTotal(totalSinceBoot)
                 prefs.setLastActiveDate(today)
                 prefs.setLastStepTimestamp(nowMs)
                 ensureTodayRow(today)
+                Log.d(TAG, "Anchored initial baseline totalSinceBoot=$totalSinceBoot")
                 return
             }
 
-            // Handle device reboot (sensor resets to 0)
             val deltaSteps = if (totalSinceBoot < lastTotal) {
                 totalSinceBoot.toInt()
             } else {
@@ -137,8 +143,10 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
                 prefs.setLastActiveDate(today)
             }
 
-            // Guard against impossible single-callback jumps (> 5,000 steps at once)
-            if (deltaSteps <= 0 || deltaSteps > 5000) return
+            if (deltaSteps <= 0 || deltaSteps > 5000) {
+                Log.d(TAG, "Ignored delta=$deltaSteps (totalSinceBoot=$totalSinceBoot, lastTotal=$lastTotal)")
+                return
+            }
 
             val lastStepTs = prefs.getLastStepTimestamp()
             prefs.setLastStepTimestamp(nowMs)
@@ -154,13 +162,33 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
             val addedBriskSec = if (spm in 100..119) elapsedSec else 0
             val addedCardioSec = if (spm >= 120) elapsedSec else 0
 
+            val updatedSteps = existing.steps + deltaSteps
             dao.upsertDay(
                 existing.copy(
-                    steps = existing.steps + deltaSteps,
+                    steps = updatedSteps,
                     briskSeconds = existing.briskSeconds + addedBriskSec,
                     cardioSeconds = existing.cardioSeconds + addedCardioSec,
                     distanceMeters = existing.distanceMeters + deltaMeters,
                     caloriesKcal = existing.caloriesKcal + deltaKcal,
+                    dailyGoal = profile.dailyStepGoal
+                )
+            )
+            Log.d(TAG, "Saved +$deltaSteps steps -> total today=$updatedSteps (spm=$spm)")
+        }
+    }
+
+    suspend fun addTestSteps(count: Int = 100) {
+        mutex.withLock {
+            val today = LocalDate.now().toString()
+            val profile = prefs.getUserProfile()
+            val existing = ensureTodayRow(today)
+            val addedMeters = count * profile.strideMeters
+            val addedKcal = count * (profile.weightKg / 70f) * 0.045f
+            dao.upsertDay(
+                existing.copy(
+                    steps = existing.steps + count,
+                    distanceMeters = existing.distanceMeters + addedMeters,
+                    caloriesKcal = existing.caloriesKcal + addedKcal,
                     dailyGoal = profile.dailyStepGoal
                 )
             )
