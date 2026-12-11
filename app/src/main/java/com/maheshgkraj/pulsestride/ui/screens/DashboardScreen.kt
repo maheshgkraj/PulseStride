@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
+import com.maheshgkraj.pulsestride.data.DailyWellnessState
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
 import com.maheshgkraj.pulsestride.sensor.CadenceZone
 import com.maheshgkraj.pulsestride.sensor.IntervalCoachState
@@ -53,7 +54,10 @@ fun DashboardScreen(
     liveMetrics: LiveMetrics,
     postMealState: PostMealWalkState,
     intervalState: IntervalCoachState,
+    wellnessState: DailyWellnessState,
     userProfile: UserHealthProfile,
+    onAddWater: (Int) -> Unit,
+    onAdjustWeight: (Float) -> Unit,
     hasActivityPermission: Boolean,
     onRequestPermission: () -> Unit,
     onExportCsv: () -> Unit,
@@ -180,6 +184,12 @@ fun DashboardScreen(
             WeeklyConsistencyCard(
                 history = recentHistory,
                 defaultGoal = goal
+            )
+
+            HydrationAndWeightCard(
+                state = wellnessState,
+                onAddWater = onAddWater,
+                onAdjustWeight = onAdjustWeight
             )
 
             Spacer(Modifier.height(16.dp))
@@ -800,3 +810,85 @@ private fun ProfileCalibrationSheet(
     }
 }
 
+
+@Composable
+private fun HydrationAndWeightCard(
+    state: DailyWellnessState,
+    onAddWater: (Int) -> Unit,
+    onAdjustWeight: (Float) -> Unit
+) {
+    val waterProgress = (state.waterMl.toFloat() / state.waterGoalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Daily Hydration & Weight",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Water: %,d / %,d ml".format(Locale.US, state.waterMl, state.waterGoalMl),
+                    fontSize = 13.sp,
+                    color = CyanAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onAddWater(-250) }) {
+                        Text("-250", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { onAddWater(250) },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
+                    ) {
+                        Text("+250 ml", color = Color(0xFF082F49), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { waterProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = CyanAccent,
+                trackColor = Color(0xFF1E293B)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = String.format(Locale.US, "Weight: %.1f kg", state.latestWeightKg),
+                    fontSize = 14.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onAdjustWeight(-0.1f) }) {
+                        Text("-0.1 kg", fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { onAdjustWeight(0.1f) }) {
+                        Text("+0.1 kg", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}

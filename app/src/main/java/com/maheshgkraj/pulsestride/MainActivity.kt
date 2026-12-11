@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
                 val postMealState by vm.postMealState.collectAsState()
                 val intervalState by vm.intervalState.collectAsState()
                 val userProfile by vm.userProfile.collectAsState()
+                val wellnessState by vm.wellnessState.collectAsState()
 
                 LaunchedEffect(Unit) {
                     vm.shareIntent.collect { intent ->
@@ -91,7 +92,10 @@ class MainActivity : ComponentActivity() {
                     liveMetrics = liveMetrics,
                     postMealState = postMealState,
                     intervalState = intervalState,
+                    wellnessState = wellnessState,
                     userProfile = userProfile,
+                    onAddWater = vm::addWater,
+                    onAdjustWeight = vm::adjustWeight,
                     hasActivityPermission = hasActivityPermission,
                     onRequestPermission = {
                         val perms = buildList {
@@ -129,4 +133,5 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
 

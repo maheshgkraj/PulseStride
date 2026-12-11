@@ -10,9 +10,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.maheshgkraj.pulsestride.data.CsvReportExporter
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
+import com.maheshgkraj.pulsestride.data.DailyWellnessState
 import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
+import com.maheshgkraj.pulsestride.data.WellnessStore
 import com.maheshgkraj.pulsestride.sensor.IntervalCoachState
 import com.maheshgkraj.pulsestride.sensor.IntervalPhase
 import com.maheshgkraj.pulsestride.sensor.IntervalWalkCoach
@@ -43,6 +45,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
 
     private val dao = PulseStrideDatabase.getInstance(application).healthDao()
     private val prefs = StepPreferences(application)
+    private val wellnessStore = WellnessStore(application)
     private val foregroundSensor = StepSensorManager.getInstance(application)
     private val intervalCoach = IntervalWalkCoach(application)
     private val csvExporter = CsvReportExporter(application)
@@ -55,6 +58,9 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
 
     val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(7)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val wellnessState: StateFlow<DailyWellnessState> = wellnessStore.wellnessFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyWellnessState())
 
     val liveMetrics: StateFlow<LiveMetrics> = foregroundSensor.liveMetrics
 
@@ -78,6 +84,34 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         foregroundSensor.startListening()
         viewModelScope.launch {
             _userProfile.value = prefs.getUserProfile()
+        }
+    }
+
+    fun addWater(deltaMl: Int) {
+        viewModelScope.launch {
+            wellnessStore.addWater(deltaMl)
+        }
+    }
+
+    fun adjustWeight(deltaKg: Float) {
+        viewModelScope.launch {
+            val next = (wellnessState.value.latestWeightKg + deltaKg).coerceIn(30f, 250f)
+            wellnessStore.setWeight(next)
+            val profile = _userProfile.value
+            prefs.saveUserProfile(profile.heightCm, next, profile.dailyStepGoal)
+            _userProfile.value = profile.copy(weightKg = next)
+        }
+    }
+
+    fun addDebugSteps(count: Int = 100) {
+        viewModelScope.launch {
+            foregroundSensor.addTestSteps(count)
+        }
+    }
+
+    fun resetTodaySteps() {
+        viewModelScope.launch {
+            foregroundSensor.resetTodayCounter()
         }
     }
 
@@ -246,6 +280,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     fun saveProfile(heightCm: Float, weightKg: Float, dailyGoal: Int) {
         viewModelScope.launch {
             prefs.saveUserProfile(heightCm, weightKg, dailyGoal)
+            wellnessStore.setWeight(weightKg)
             _userProfile.value = UserHealthProfile(heightCm, weightKg, dailyGoal)
             val existing = dao.getDay(todayStr)
             if (existing != null) {
@@ -268,12 +303,6 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         vibrator?.vibrate(VibrationEffect.createOneShot(450, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
-    fun resetTodaySteps() {
-        viewModelScope.launch {
-            foregroundSensor.resetTodayCounter()
-        }
-    }
-
     override fun onCleared() {
         intervalCoach.shutdown()
         walkTimerJob?.cancel()
@@ -281,4 +310,3 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
     }
 }
-
