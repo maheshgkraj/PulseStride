@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.maheshgkraj.pulsestride.sensor.StepTrackingService
 import com.maheshgkraj.pulsestride.ui.PulseStrideViewModel
 import com.maheshgkraj.pulsestride.ui.screens.DashboardScreen
+import com.maheshgkraj.pulsestride.ui.screens.ReportScreen
 import com.maheshgkraj.pulsestride.ui.theme.PulseStrideTheme
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +36,8 @@ class MainActivity : ComponentActivity() {
                 val celebrationState by vm.celebrationState.collectAsState()
                 val badges by vm.badges.collectAsState()
                 val streakStatus by vm.streakStatus.collectAsState()
+
+                var showReportScreen by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
                     vm.shareIntent.collect { intent ->
@@ -89,41 +92,50 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                DashboardScreen(
-                    todayHealth = todayHealth,
-                    recentHistory = recentHistory,
-                    liveMetrics = liveMetrics,
-                    postMealState = postMealState,
-                    intervalState = intervalState,
-                    wellnessState = wellnessState,
+                if (showReportScreen) {
+                    ReportScreen(
+                        history = recentHistory,
+                        onBack = { showReportScreen = false }
+                    )
+                } else {
+                    DashboardScreen(
+                        todayHealth = todayHealth,
+                        recentHistory = recentHistory,
+                        liveMetrics = liveMetrics,
+                        postMealState = postMealState,
+                        intervalState = intervalState,
+                        wellnessState = wellnessState,
                         celebrationState = celebrationState,
                         badges = badges,
                         streakStatus = streakStatus,
-                    userProfile = userProfile,
-                    onAddWater = vm::addWater,
-                    onAdjustWeight = vm::adjustWeight,
-                    hasActivityPermission = hasActivityPermission,
-                    onRequestPermission = {
-                        val perms = buildList {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                add(Manifest.permission.ACTIVITY_RECOGNITION)
+                        userProfile = userProfile,
+                        hasActivityPermission = hasActivityPermission,
+                        onRequestPermission = {
+                            val perms = buildList {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    add(Manifest.permission.ACTIVITY_RECOGNITION)
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
                             }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                add(Manifest.permission.POST_NOTIFICATIONS)
+                            if (perms.isNotEmpty()) {
+                                permissionLauncher.launch(perms.toTypedArray())
                             }
-                        }
-                        if (perms.isNotEmpty()) {
-                            permissionLauncher.launch(perms.toTypedArray())
-                        }
-                    },
-                    onExportCsv = vm::exportCsvReport,
-                    onSelectWalkDuration = vm::selectPostMealDuration,
-                    onTogglePostMealWalk = vm::togglePostMealWalk,
-                    onSelectIntervalMinutes = vm::selectIntervalTotalMinutes,
-                    onToggleIntervalWorkout = vm::toggleIntervalWorkout,
-                    onSaveProfile = vm::saveProfile,
-                    onResetTodaySteps = vm::resetTodaySteps
-                )
+                        },
+                        onExportCsv = vm::exportCsvReport,
+                        onOpenReport = { showReportScreen = true },
+                        onSelectWalkDuration = vm::selectPostMealDuration,
+                        onTogglePostMealWalk = vm::togglePostMealWalk,
+                        onSelectIntervalMinutes = vm::selectIntervalTotalMinutes,
+                        onToggleIntervalWorkout = vm::toggleIntervalWorkout,
+                        onSaveProfile = vm::saveProfile,
+                        onResetTodaySteps = vm::resetTodaySteps,
+                        onAddTestSteps = { vm.addDebugSteps(100) },
+                        onAddWater = vm::addWater,
+                        onAdjustWeight = vm::adjustWeight
+                    )
+                }
             }
         }
     }
@@ -139,6 +151,3 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-
-
