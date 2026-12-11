@@ -111,7 +111,8 @@ class MainActivity : ComponentActivity() {
                     onTogglePostMealWalk = vm::togglePostMealWalk,
                     onSelectIntervalMinutes = vm::selectIntervalTotalMinutes,
                     onToggleIntervalWorkout = vm::toggleIntervalWorkout,
-                    onSaveProfile = vm::saveProfile
+                    onSaveProfile = vm::saveProfile,
+                    onResetTodaySteps = vm::resetTodaySteps
                 )
             }
         }
@@ -128,3 +129,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+

@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.ArrayDeque
 
@@ -31,7 +33,18 @@ data class LiveMetrics(
     val sensorAvailable: Boolean = true
 )
 
-class StepSensorManager(context: Context) : SensorEventListener {
+class StepSensorManager private constructor(context: Context) : SensorEventListener {
+
+    companion object {
+        @Volatile
+        private var INSTANCE: StepSensorManager? = null
+
+        fun getInstance(context: Context): StepSensorManager {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: StepSensorManager(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+    }
 
     private val appContext = context.applicationContext
     private val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -39,23 +52,30 @@ class StepSensorManager(context: Context) : SensorEventListener {
     private val dao = PulseStrideDatabase.getInstance(appContext).healthDao()
     private val prefs = StepPreferences(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
 
-    // Sliding window of (timestampMs, cumulativeSteps) over the last 15 seconds for live SPM
     private val recentEvents = ArrayDeque<Pair<Long, Float>>()
+    private var isRegistered = false
 
     private val _liveMetrics = MutableStateFlow(
         LiveMetrics(sensorAvailable = stepSensor != null)
     )
     val liveMetrics: StateFlow<LiveMetrics> = _liveMetrics.asStateFlow()
 
+    @Synchronized
     fun startListening() {
+        if (isRegistered) return
         stepSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            isRegistered = true
         }
     }
 
+    @Synchronized
     fun stopListening() {
+        if (!isRegistered) return
         sensorManager.unregisterListener(this)
+        isRegistered = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -91,58 +111,79 @@ class StepSensorManager(context: Context) : SensorEventListener {
     }
 
     private suspend fun processStepDelta(totalSinceBoot: Float, spm: Int, nowMs: Long) {
-        val today = LocalDate.now().toString()
-        val lastDate = prefs.getLastActiveDate()
-        val lastTotal = prefs.getLastSensorTotal()
+        mutex.withLock {
+            val today = LocalDate.now().toString()
+            val lastDate = prefs.getLastActiveDate()
+            val lastTotal = prefs.getLastSensorTotal()
 
-        // First run initialization
-        if (lastTotal < 0f) {
+            // First run initialization: anchor baseline to current hardware sensor total
+            if (lastTotal < 0f) {
+                prefs.setLastSensorTotal(totalSinceBoot)
+                prefs.setLastActiveDate(today)
+                prefs.setLastStepTimestamp(nowMs)
+                ensureTodayRow(today)
+                return
+            }
+
+            // Handle device reboot (sensor resets to 0)
+            val deltaSteps = if (totalSinceBoot < lastTotal) {
+                totalSinceBoot.toInt()
+            } else {
+                (totalSinceBoot - lastTotal).toInt()
+            }
+
             prefs.setLastSensorTotal(totalSinceBoot)
-            prefs.setLastActiveDate(today)
+            if (lastDate != today) {
+                prefs.setLastActiveDate(today)
+            }
+
+            // Guard against impossible single-callback jumps (> 5,000 steps at once)
+            if (deltaSteps <= 0 || deltaSteps > 5000) return
+
+            val lastStepTs = prefs.getLastStepTimestamp()
             prefs.setLastStepTimestamp(nowMs)
-            ensureTodayRow(today)
-            return
-        }
 
-        // Handle device reboot (sensor resets to 0)
-        val deltaSteps = if (totalSinceBoot < lastTotal) {
-            totalSinceBoot.toInt()
-        } else {
-            (totalSinceBoot - lastTotal).toInt()
-        }
+            val elapsedSec = ((nowMs - lastStepTs) / 1000L).toInt().coerceIn(1, 30)
+            val profile = prefs.getUserProfile()
+            val existing = ensureTodayRow(today)
 
-        prefs.setLastSensorTotal(totalSinceBoot)
-        if (lastDate != today) {
-            prefs.setLastActiveDate(today)
-        }
+            val deltaMeters = deltaSteps * profile.strideMeters
+            val kcalPerStep = (profile.weightKg / 70f) * if (spm >= 100) 0.055f else 0.04f
+            val deltaKcal = deltaSteps * kcalPerStep
 
-        if (deltaSteps <= 0) return
+            val addedBriskSec = if (spm in 100..119) elapsedSec else 0
+            val addedCardioSec = if (spm >= 120) elapsedSec else 0
 
-        val lastStepTs = prefs.getLastStepTimestamp()
-        prefs.setLastStepTimestamp(nowMs)
-
-        val elapsedSec = ((nowMs - lastStepTs) / 1000L).toInt().coerceIn(1, 30)
-        val profile = prefs.getUserProfile()
-        val existing = ensureTodayRow(today)
-
-        val deltaMeters = deltaSteps * profile.strideMeters
-        // Calorie formula adjusted by cadence intensity (~0.04 kcal/step casual, ~0.055 brisk/cardio)
-        val kcalPerStep = (profile.weightKg / 70f) * if (spm >= 100) 0.055f else 0.04f
-        val deltaKcal = deltaSteps * kcalPerStep
-
-        val addedBriskSec = if (spm in 100..119) elapsedSec else 0
-        val addedCardioSec = if (spm >= 120) elapsedSec else 0
-
-        dao.upsertDay(
-            existing.copy(
-                steps = existing.steps + deltaSteps,
-                briskSeconds = existing.briskSeconds + addedBriskSec,
-                cardioSeconds = existing.cardioSeconds + addedCardioSec,
-                distanceMeters = existing.distanceMeters + deltaMeters,
-                caloriesKcal = existing.caloriesKcal + deltaKcal,
-                dailyGoal = profile.dailyStepGoal
+            dao.upsertDay(
+                existing.copy(
+                    steps = existing.steps + deltaSteps,
+                    briskSeconds = existing.briskSeconds + addedBriskSec,
+                    cardioSeconds = existing.cardioSeconds + addedCardioSec,
+                    distanceMeters = existing.distanceMeters + deltaMeters,
+                    caloriesKcal = existing.caloriesKcal + deltaKcal,
+                    dailyGoal = profile.dailyStepGoal
+                )
             )
-        )
+        }
+    }
+
+    suspend fun resetTodayCounter() {
+        mutex.withLock {
+            val today = LocalDate.now().toString()
+            val profile = prefs.getUserProfile()
+            dao.upsertDay(
+                DailyHealthEntity(
+                    date = today,
+                    steps = 0,
+                    briskSeconds = 0,
+                    cardioSeconds = 0,
+                    postMealWalks = 0,
+                    distanceMeters = 0f,
+                    caloriesKcal = 0f,
+                    dailyGoal = profile.dailyStepGoal
+                )
+            )
+        }
     }
 
     private suspend fun ensureTodayRow(date: String): DailyHealthEntity {

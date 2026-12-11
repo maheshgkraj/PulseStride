@@ -61,7 +61,8 @@ fun DashboardScreen(
     onTogglePostMealWalk: () -> Unit,
     onSelectIntervalMinutes: (Int) -> Unit,
     onToggleIntervalWorkout: () -> Unit,
-    onSaveProfile: (Float, Float, Int) -> Unit
+    onSaveProfile: (Float, Float, Int) -> Unit,
+    onResetTodaySteps: () -> Unit
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
 
@@ -191,6 +192,10 @@ fun DashboardScreen(
             onDismiss = { showSettingsSheet = false },
             onSave = { h, w, g ->
                 onSaveProfile(h, w, g)
+                showSettingsSheet = false
+            },
+            onResetToday = {
+                onResetTodaySteps()
                 showSettingsSheet = false
             }
         )
@@ -717,7 +722,8 @@ private fun WeeklyConsistencyCard(
 private fun ProfileCalibrationSheet(
     profile: UserHealthProfile,
     onDismiss: () -> Unit,
-    onSave: (Float, Float, Int) -> Unit
+    onSave: (Float, Float, Int) -> Unit,
+    onResetToday: () -> Unit
 ) {
     var heightText by remember { mutableStateOf(profile.heightCm.toInt().toString()) }
     var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
@@ -782,7 +788,15 @@ private fun ProfileCalibrationSheet(
                 Text("Save Calibration", color = Color(0xFF022C22), fontWeight = FontWeight.Bold)
             }
 
+            OutlinedButton(
+                onClick = onResetToday,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Reset Today's Step Count to 0", color = CoralAlert)
+            }
+
             Spacer(Modifier.height(16.dp))
         }
     }
 }
+

@@ -48,7 +48,7 @@ class StepTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
-        sensorManager = StepSensorManager(this)
+        sensorManager = StepSensorManager.getInstance(this)
         prefs = StepPreferences(this)
 
         startForeground(NOTIFICATION_ID, buildLiveNotification(0, 8000, 0, 0f, CadenceZone.IDLE))
@@ -207,3 +207,4 @@ class StepTrackingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+

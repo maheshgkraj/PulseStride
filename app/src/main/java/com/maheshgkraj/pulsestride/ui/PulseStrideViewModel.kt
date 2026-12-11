@@ -43,7 +43,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
 
     private val dao = PulseStrideDatabase.getInstance(application).healthDao()
     private val prefs = StepPreferences(application)
-    private val foregroundSensor = StepSensorManager(application)
+    private val foregroundSensor = StepSensorManager.getInstance(application)
     private val intervalCoach = IntervalWalkCoach(application)
     private val csvExporter = CsvReportExporter(application)
 
@@ -268,11 +268,17 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         vibrator?.vibrate(VibrationEffect.createOneShot(450, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
+    fun resetTodaySteps() {
+        viewModelScope.launch {
+            foregroundSensor.resetTodayCounter()
+        }
+    }
+
     override fun onCleared() {
-        foregroundSensor.stopListening()
         intervalCoach.shutdown()
         walkTimerJob?.cancel()
         intervalTimerJob?.cancel()
         super.onCleared()
     }
 }
+
