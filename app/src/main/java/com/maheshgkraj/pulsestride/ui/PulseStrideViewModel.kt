@@ -14,7 +14,14 @@ import com.maheshgkraj.pulsestride.data.DailyWellnessState
 import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
+import com.maheshgkraj.pulsestride.data.BadgeEngine
+import com.maheshgkraj.pulsestride.data.CelebrationBannerState
+import com.maheshgkraj.pulsestride.data.CelebrationStore
+import com.maheshgkraj.pulsestride.data.HealthBadge
+import com.maheshgkraj.pulsestride.data.StreakEngine
+import com.maheshgkraj.pulsestride.data.StreakStatus
 import com.maheshgkraj.pulsestride.data.WellnessStore
+import kotlinx.coroutines.flow.combine
 import com.maheshgkraj.pulsestride.sensor.IntervalCoachState
 import com.maheshgkraj.pulsestride.sensor.IntervalPhase
 import com.maheshgkraj.pulsestride.sensor.IntervalWalkCoach
@@ -29,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,6 +54,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     private val dao = PulseStrideDatabase.getInstance(application).healthDao()
     private val prefs = StepPreferences(application)
     private val wellnessStore = WellnessStore(application)
+    private val celebrationStore = CelebrationStore(application)
     private val foregroundSensor = StepSensorManager.getInstance(application)
     private val intervalCoach = IntervalWalkCoach(application)
     private val csvExporter = CsvReportExporter(application)
@@ -56,11 +65,56 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     val todayHealth: StateFlow<DailyHealthEntity?> = dao.observeDay(todayStr)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(7)
+    val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(120)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val wellnessState: StateFlow<DailyWellnessState> = wellnessStore.wellnessFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyWellnessState())
+
+    val streakStatus: StateFlow<StreakStatus> = recentHistory
+        .map { rows -> StreakEngine.evaluateStreak(rows, _userProfile.value.dailyStepGoal) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StreakStatus())
+
+    val badges: StateFlow<List<HealthBadge>> = recentHistory
+        .map { rows -> BadgeEngine.evaluateBadges(rows, _userProfile.value.dailyStepGoal) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _burstActive = MutableStateFlow(false)
+
+    val celebrationState: StateFlow<CelebrationBannerState> = combine(
+        todayHealth,
+        recentHistory,
+        celebrationStore.lastCelebratedDayFlow,
+        _burstActive
+    ) { today, history, celebratedDay, burst ->
+        val todayStr = LocalDate.now().toString()
+        val steps = today?.steps ?: 0
+        val goal = (today?.dailyGoal ?: _userProfile.value.dailyStepGoal).coerceAtLeast(1)
+        val goalReached = steps >= goal && steps > 0
+        val alreadyCelebratedToday = celebratedDay == todayStr
+
+        if (goalReached && !alreadyCelebratedToday) {
+            viewModelScope.launch {
+                celebrationStore.markTodayCelebrated()
+                triggerCompletionHaptic()
+                intervalCoach.speak("Daily step goal completed! Awesome work.")
+                _burstActive.value = true
+                delay(3200L)
+                _burstActive.value = false
+            }
+        }
+
+        val last7Dates = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()).toString() }.toSet()
+        val weeklySteps = history.filter { it.date in last7Dates }.sumOf { it.steps }
+        val weeklyGoal = goal * 7
+
+        CelebrationBannerState(
+            showDailyGoalBurst = burst,
+            weeklyTargetMet = weeklySteps >= weeklyGoal && weeklyGoal > 0,
+            weeklySteps = weeklySteps,
+            weeklyGoal = weeklyGoal
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CelebrationBannerState())
 
     val liveMetrics: StateFlow<LiveMetrics> = foregroundSensor.liveMetrics
 
@@ -310,3 +364,4 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
     }
 }
+

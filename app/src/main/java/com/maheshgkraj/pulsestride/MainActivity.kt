@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
                 val intervalState by vm.intervalState.collectAsState()
                 val userProfile by vm.userProfile.collectAsState()
                 val wellnessState by vm.wellnessState.collectAsState()
+                val celebrationState by vm.celebrationState.collectAsState()
+                val badges by vm.badges.collectAsState()
+                val streakStatus by vm.streakStatus.collectAsState()
 
                 LaunchedEffect(Unit) {
                     vm.shareIntent.collect { intent ->
@@ -93,6 +96,9 @@ class MainActivity : ComponentActivity() {
                     postMealState = postMealState,
                     intervalState = intervalState,
                     wellnessState = wellnessState,
+                        celebrationState = celebrationState,
+                        badges = badges,
+                        streakStatus = streakStatus,
                     userProfile = userProfile,
                     onAddWater = vm::addWater,
                     onAdjustWeight = vm::adjustWeight,
@@ -133,5 +139,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
 
 
