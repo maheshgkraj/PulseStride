@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,8 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.CelebrationBannerState
+import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.DailyWellnessState
 import com.maheshgkraj.pulsestride.data.HealthBadge
 import com.maheshgkraj.pulsestride.data.StreakStatus
@@ -62,17 +61,19 @@ fun DashboardScreen(
     badges: List<HealthBadge>,
     streakStatus: StreakStatus,
     userProfile: UserHealthProfile,
-    onAddWater: (Int) -> Unit,
-    onAdjustWeight: (Float) -> Unit,
     hasActivityPermission: Boolean,
     onRequestPermission: () -> Unit,
     onExportCsv: () -> Unit,
+    onOpenReport: () -> Unit,
     onSelectWalkDuration: (Int) -> Unit,
     onTogglePostMealWalk: () -> Unit,
     onSelectIntervalMinutes: (Int) -> Unit,
     onToggleIntervalWorkout: () -> Unit,
     onSaveProfile: (Float, Float, Int) -> Unit,
-    onResetTodaySteps: () -> Unit
+    onResetTodaySteps: () -> Unit,
+    onAddTestSteps: () -> Unit,
+    onAddWater: (Int) -> Unit,
+    onAdjustWeight: (Float) -> Unit
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
 
@@ -103,12 +104,11 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onExportCsv) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Export Health CSV",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    TextButton(onClick = onOpenReport) {
+                        Text("Report", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = onExportCsv) {
+                        Text("CSV", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     IconButton(onClick = { showSettingsSheet = true }) {
                         Icon(
@@ -126,95 +126,95 @@ fun DashboardScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (!hasActivityPermission) {
-                PermissionBanner(onGrantClick = onRequestPermission)
-            }
-
-            if (!liveMetrics.sensorAvailable) {
-                NoSensorBanner()
-            }
-
-            StreakStatusBanner(streakStatus = streakStatus)
-
-            HeroStepRingCard(
-                steps = steps,
-                goal = goal,
-                liveMetrics = liveMetrics
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                BiometricMetricCard(
-                    modifier = Modifier.weight(1f),
-                    dotColor = AmberCardio,
-                    tag = "CARDIO",
-                    value = "$activeMin min",
-                    label = "Brisk Zone"
+                if (!hasActivityPermission) {
+                    PermissionBanner(onGrantClick = onRequestPermission)
+                }
+
+                if (!liveMetrics.sensorAvailable) {
+                    NoSensorBanner()
+                }
+
+                StreakStatusBanner(streakStatus = streakStatus)
+
+                HeroStepRingCard(
+                    steps = steps,
+                    goal = goal,
+                    liveMetrics = liveMetrics
                 )
-                BiometricMetricCard(
-                    modifier = Modifier.weight(1f),
-                    dotColor = CyanAccent,
-                    tag = "DIST",
-                    value = String.format(Locale.US, "%.2f km", distanceKm),
-                    label = "Distance"
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BiometricMetricCard(
+                        modifier = Modifier.weight(1f),
+                        dotColor = AmberCardio,
+                        tag = "CARDIO",
+                        value = "$activeMin min",
+                        label = "Brisk Zone"
+                    )
+                    BiometricMetricCard(
+                        modifier = Modifier.weight(1f),
+                        dotColor = CyanAccent,
+                        tag = "DIST",
+                        value = String.format(Locale.US, "%.2f km", distanceKm),
+                        label = "Distance"
+                    )
+                    BiometricMetricCard(
+                        modifier = Modifier.weight(1f),
+                        dotColor = CoralAlert,
+                        tag = "BURN",
+                        value = "$calories",
+                        label = "Active kcal"
+                    )
+                }
+
+                PostMealWalkCard(
+                    state = postMealState,
+                    completedToday = postMealCompleted,
+                    onSelectDuration = onSelectWalkDuration,
+                    onToggleWalk = onTogglePostMealWalk
                 )
-                BiometricMetricCard(
-                    modifier = Modifier.weight(1f),
-                    dotColor = CoralAlert,
-                    tag = "BURN",
-                    value = "$calories",
-                    label = "Active kcal"
+
+                IntervalWalkingCard(
+                    state = intervalState,
+                    onSelectMinutes = onSelectIntervalMinutes,
+                    onToggleWorkout = onToggleIntervalWorkout
                 )
+
+                WeeklyConsistencyCard(
+                    history = recentHistory,
+                    defaultGoal = goal
+                )
+
+                HydrationAndWeightCard(
+                    state = wellnessState,
+                    onAddWater = onAddWater,
+                    onAdjustWeight = onAdjustWeight
+                )
+
+                BadgesAndMilestonesCard(
+                    badges = badges,
+                    celebrationState = celebrationState
+                )
+
+                Spacer(Modifier.height(16.dp))
             }
 
-            PostMealWalkCard(
-                state = postMealState,
-                completedToday = postMealCompleted,
-                onSelectDuration = onSelectWalkDuration,
-                onToggleWalk = onTogglePostMealWalk
-            )
-
-            IntervalWalkingCard(
-                state = intervalState,
-                onSelectMinutes = onSelectIntervalMinutes,
-                onToggleWorkout = onToggleIntervalWorkout
-            )
-
-            WeeklyConsistencyCard(
-                history = recentHistory,
-                defaultGoal = goal
-            )
-
-            HydrationAndWeightCard(
-                state = wellnessState,
-                onAddWater = onAddWater,
-                onAdjustWeight = onAdjustWeight
-            )
-
-            BadgesAndMilestonesCard(
-                badges = badges,
-                celebrationState = celebrationState
-            )
-
-            Spacer(Modifier.height(16.dp))
+            if (celebrationState.showDailyGoalBurst) {
+                GoalCelebrationOverlay(
+                    weeklyTargetMet = celebrationState.weeklyTargetMet
+                )
+            }
         }
-
-        if (celebrationState.showDailyGoalBurst) {
-            GoalCelebrationOverlay(
-                weeklyTargetMet = celebrationState.weeklyTargetMet
-            )
-        }
-    }
     }
 
     if (showSettingsSheet) {
@@ -228,8 +228,282 @@ fun DashboardScreen(
             onResetToday = {
                 onResetTodaySteps()
                 showSettingsSheet = false
+            },
+            onAddTestSteps = {
+                onAddTestSteps()
+                showSettingsSheet = false
             }
         )
+    }
+}
+
+@Composable
+private fun StreakStatusBanner(streakStatus: StreakStatus) {
+    val isAtRisk = streakStatus.currentStreak >= 2 && !streakStatus.todayCompleted
+    val bannerColor = if (isAtRisk) AmberCardio else EmeraldPrimary
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = bannerColor.copy(alpha = 0.14f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (streakStatus.currentStreak > 0) {
+                        "${streakStatus.currentStreak}-Day Streak"
+                    } else {
+                        "Start Your 7-Day Streak Today"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = bannerColor
+                )
+                Text(
+                    text = when {
+                        isAtRisk -> String.format(
+                            Locale.US,
+                            "Don't lose it! %,d steps left today.",
+                            streakStatus.stepsNeededToday
+                        )
+                        streakStatus.todayCompleted -> "Today's goal locked in • Best: ${streakStatus.longestStreak} days"
+                        else -> "Hit your daily goal to reach a ${streakStatus.nextMilestoneDays}-day streak"
+                    },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "Best ${streakStatus.longestStreak}d",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalCelebrationOverlay(weeklyTargetMet: Boolean) {
+    val confettiColors = listOf(EmeraldPrimary, CyanAccent, AmberCardio, CoralAlert, Color.White)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(220.dp)) {
+            val count = 36
+            for (i in 0 until count) {
+                val fracX = ((i * 37) % 100) / 100f
+                val fracY = ((i * 53 + 19) % 100) / 100f
+                drawCircle(
+                    color = confettiColors[i % confettiColors.size],
+                    radius = if (i % 2 == 0) 10f else 6f,
+                    center = Offset(size.width * fracX, size.height * fracY)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shadowElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Daily Goal Reached!",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = EmeraldPrimary
+                )
+                Text(
+                    text = if (weeklyTargetMet) {
+                        "7-day step target achieved too—clap-worthy consistency!"
+                    } else {
+                        "Great stride today. Keep your weekly momentum going."
+                    },
+                    fontSize = 12.sp,
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgesAndMilestonesCard(
+    badges: List<HealthBadge>,
+    celebrationState: CelebrationBannerState
+) {
+    val unlockedCount = badges.count { it.unlocked }
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Milestones & Badges",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "$unlockedCount / ${badges.size} unlocked",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldPrimary
+                )
+            }
+
+            Text(
+                text = if (celebrationState.weeklyTargetMet) {
+                    "7-Day Target: %,d / %,d steps (Completed)".format(
+                        Locale.US,
+                        celebrationState.weeklySteps,
+                        celebrationState.weeklyGoal
+                    )
+                } else {
+                    "7-Day Target: %,d / %,d steps".format(
+                        Locale.US,
+                        celebrationState.weeklySteps,
+                        celebrationState.weeklyGoal
+                    )
+                },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            badges.take(8).forEach { badge ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = badge.title,
+                            fontSize = 13.sp,
+                            fontWeight = if (badge.unlocked) FontWeight.Bold else FontWeight.Normal,
+                            color = if (badge.unlocked) EmeraldPrimary else Color.White
+                        )
+                        Text(
+                            text = badge.requirementText,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { badge.progressFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = if (badge.unlocked) EmeraldPrimary else CyanAccent,
+                        trackColor = Color(0xFF1E293B)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HydrationAndWeightCard(
+    state: DailyWellnessState,
+    onAddWater: (Int) -> Unit,
+    onAdjustWeight: (Float) -> Unit
+) {
+    val waterProgress = (state.waterMl.toFloat() / state.waterGoalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Daily Hydration & Weight",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Water: %,d / %,d ml".format(Locale.US, state.waterMl, state.waterGoalMl),
+                    fontSize = 13.sp,
+                    color = CyanAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onAddWater(-250) }) {
+                        Text("-250", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { onAddWater(250) },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
+                    ) {
+                        Text("+250 ml", color = Color(0xFF082F49), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { waterProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = CyanAccent,
+                trackColor = Color(0xFF1E293B)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = String.format(Locale.US, "Weight: %.1f kg", state.latestWeightKg),
+                    fontSize = 14.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onAdjustWeight(-0.1f) }) {
+                        Text("-0.1 kg", fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = { onAdjustWeight(0.1f) }) {
+                        Text("+0.1 kg", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -393,9 +667,7 @@ private fun NoSensorBanner() {
 }
 
 @Composable
-private fun StreakStatusBanner(streakStatus = streakStatus)
-
-            HeroStepRingCard(
+private fun HeroStepRingCard(
     steps: Int,
     goal: Int,
     liveMetrics: LiveMetrics
@@ -756,7 +1028,8 @@ private fun ProfileCalibrationSheet(
     profile: UserHealthProfile,
     onDismiss: () -> Unit,
     onSave: (Float, Float, Int) -> Unit,
-    onResetToday: () -> Unit
+    onResetToday: () -> Unit,
+    onAddTestSteps: () -> Unit
 ) {
     var heightText by remember { mutableStateOf(profile.heightCm.toInt().toString()) }
     var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
@@ -828,278 +1101,14 @@ private fun ProfileCalibrationSheet(
                 Text("Reset Today's Step Count to 0", color = CoralAlert)
             }
 
+            OutlinedButton(
+                onClick = onAddTestSteps,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("+100 Test Steps (Verify UI & Export)", color = CyanAccent)
+            }
+
             Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
-
-@Composable
-private fun HydrationAndWeightCard(
-    state: DailyWellnessState,
-    onAddWater: (Int) -> Unit,
-    onAdjustWeight: (Float) -> Unit
-) {
-    val waterProgress = (state.waterMl.toFloat() / state.waterGoalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Daily Hydration & Weight",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = Color.White
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Water: %,d / %,d ml".format(Locale.US, state.waterMl, state.waterGoalMl),
-                    fontSize = 13.sp,
-                    color = CyanAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onAddWater(-250) }) {
-                        Text("-250", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = { onAddWater(250) },
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
-                    ) {
-                        Text("+250 ml", color = Color(0xFF082F49), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-            }
-
-            LinearProgressIndicator(
-                progress = { waterProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = CyanAccent,
-                trackColor = Color(0xFF1E293B)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = String.format(Locale.US, "Weight: %.1f kg", state.latestWeightKg),
-                    fontSize = 14.sp,
-                    color = Color.White,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onAdjustWeight(-0.1f) }) {
-                        Text("-0.1 kg", fontSize = 12.sp)
-                    }
-                    OutlinedButton(onClick = { onAdjustWeight(0.1f) }) {
-                        Text("+0.1 kg", fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StreakStatusBanner(streakStatus: StreakStatus) {
-    val isAtRisk = streakStatus.currentStreak >= 2 && !streakStatus.todayCompleted
-    val bannerColor = if (isAtRisk) AmberCardio else EmeraldPrimary
-
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = bannerColor.copy(alpha = 0.14f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (streakStatus.currentStreak > 0) {
-                        "${streakStatus.currentStreak}-Day Streak"
-                    } else {
-                        "Start Your 7-Day Streak Today"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = bannerColor
-                )
-                Text(
-                    text = when {
-                        isAtRisk -> String.format(
-                            Locale.US,
-                            "Don't lose it! %,d steps left today.",
-                            streakStatus.stepsNeededToday
-                        )
-                        streakStatus.todayCompleted -> "Today's goal locked in • Best: ${streakStatus.longestStreak} days"
-                        else -> "Hit your daily goal to reach a ${streakStatus.nextMilestoneDays}-day streak"
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                text = "Best ${streakStatus.longestStreak}d",
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = Color.White
-            )
-        }
-    }
-}
-
-@Composable
-private fun GoalCelebrationOverlay(weeklyTargetMet: Boolean) {
-    val confettiColors = listOf(EmeraldPrimary, CyanAccent, AmberCardio, CoralAlert, Color.White)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(220.dp)) {
-            val count = 36
-            for (i in 0 until count) {
-                val fracX = ((i * 37) % 100) / 100f
-                val fracY = ((i * 53 + 19) % 100) / 100f
-                drawCircle(
-                    color = confettiColors[i % confettiColors.size],
-                    radius = if (i % 2 == 0) 10f else 6f,
-                    center = Offset(size.width * fracX, size.height * fracY)
-                )
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shadowElevation = 8.dp
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Daily Goal Reached!",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp,
-                    color = EmeraldPrimary
-                )
-                Text(
-                    text = if (weeklyTargetMet) {
-                        "7-day step target achieved too—clap-worthy consistency!"
-                    } else {
-                        "Great stride today. Keep your weekly momentum going."
-                    },
-                    fontSize = 12.sp,
-                    color = Color.White
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BadgesAndMilestonesCard(
-    badges: List<HealthBadge>,
-    celebrationState: CelebrationBannerState
-) {
-    val unlockedCount = badges.count { it.unlocked }
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Milestones & Badges",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = Color.White
-                )
-                Text(
-                    text = "$unlockedCount / ${badges.size} unlocked",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EmeraldPrimary
-                )
-            }
-
-            Text(
-                text = if (celebrationState.weeklyTargetMet) {
-                    "7-Day Target: %,d / %,d steps (Completed)".format(
-                        Locale.US,
-                        celebrationState.weeklySteps,
-                        celebrationState.weeklyGoal
-                    )
-                } else {
-                    "7-Day Target: %,d / %,d steps".format(
-                        Locale.US,
-                        celebrationState.weeklySteps,
-                        celebrationState.weeklyGoal
-                    )
-                },
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            badges.take(8).forEach { badge ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = badge.title,
-                            fontSize = 13.sp,
-                            fontWeight = if (badge.unlocked) FontWeight.Bold else FontWeight.Normal,
-                            color = if (badge.unlocked) EmeraldPrimary else Color.White
-                        )
-                        Text(
-                            text = badge.requirementText,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { badge.progressFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (badge.unlocked) EmeraldPrimary else CyanAccent,
-                        trackColor = Color(0xFF1E293B)
-                    )
-                }
-            }
         }
     }
 }
