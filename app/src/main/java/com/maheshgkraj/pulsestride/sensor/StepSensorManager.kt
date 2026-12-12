@@ -11,7 +11,10 @@ import com.maheshgkraj.pulsestride.data.PulseStrideDatabase
 import com.maheshgkraj.pulsestride.data.StepPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,10 +37,14 @@ data class LiveMetrics(
     val sensorAvailable: Boolean = true
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StepSensorManager private constructor(context: Context) : SensorEventListener {
 
     companion object {
         private const val TAG = "StepSensorManager"
+        private const val MAX_STEPS_PER_SEC = 4L
+        private const val BURST_ALLOWANCE = 20L
+        private const val IDLE_TIMEOUT_MS = 5_000L
 
         @Volatile
         private var INSTANCE: StepSensorManager? = null
@@ -54,10 +61,21 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
     private val stepSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
     private val dao = PulseStrideDatabase.getInstance(appContext).healthDao()
     private val prefs = StepPreferences(appContext)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // One event at a time, in arrival order
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutex = Mutex()
 
     private val recentEvents = ArrayDeque<Pair<Long, Float>>()
+    private var idleJob: Job? = null
+
+    @Volatile
+    private var lastRawSensorValue: Float = -1f
+
+    // false: keep the saved baseline after an app restart
+    @Volatile
+    private var needsBaselineAnchor: Boolean = false
+
     private var isRegistered = false
 
     private val _liveMetrics = MutableStateFlow(
@@ -74,7 +92,7 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
         if (isRegistered) return
         val ok = sensorManager.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_UI)
         isRegistered = ok
-        Log.d(TAG, "Registered TYPE_STEP_COUNTER listener (SENSOR_DELAY_UI): $ok")
+        Log.d(TAG, "Registered TYPE_STEP_COUNTER listener: $ok")
     }
 
     @Synchronized
@@ -89,6 +107,7 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
         if (event?.sensor?.type != Sensor.TYPE_STEP_COUNTER) return
         val totalSinceBoot = event.values.firstOrNull() ?: return
         val now = System.currentTimeMillis()
+        lastRawSensorValue = totalSinceBoot
 
         val spm = calculateLiveSpm(now, totalSinceBoot)
         val zone = when {
@@ -101,6 +120,13 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
 
         scope.launch {
             processStepDelta(totalSinceBoot, spm, now)
+        }
+
+        // Show "Resting" when no new steps arrive
+        idleJob?.cancel()
+        idleJob = scope.launch {
+            delay(IDLE_TIMEOUT_MS)
+            _liveMetrics.value = LiveMetrics()
         }
     }
 
@@ -121,37 +147,38 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
         mutex.withLock {
             val today = LocalDate.now().toString()
             val lastDate = prefs.getLastActiveDate()
-            val lastTotal = prefs.getLastSensorTotal()
+            val storedTotal = prefs.getLastSensorTotal()
 
-            if (lastTotal < 0f) {
+            // Anchor on first ever reading, after reset, or on a new day
+            if (needsBaselineAnchor || storedTotal < 0f || lastDate != today) {
                 prefs.setLastSensorTotal(totalSinceBoot)
                 prefs.setLastActiveDate(today)
                 prefs.setLastStepTimestamp(nowMs)
+                needsBaselineAnchor = false
                 ensureTodayRow(today)
-                Log.d(TAG, "Anchored initial baseline totalSinceBoot=$totalSinceBoot")
+                Log.d(TAG, "Anchored baseline=$totalSinceBoot date=$today")
                 return
             }
 
-            val deltaSteps = if (totalSinceBoot < lastTotal) {
+            // A smaller value than before means the phone rebooted
+            val rawDelta = if (totalSinceBoot < storedTotal) {
                 totalSinceBoot.toInt()
             } else {
-                (totalSinceBoot - lastTotal).toInt()
+                (totalSinceBoot - storedTotal).toInt()
             }
 
             prefs.setLastSensorTotal(totalSinceBoot)
-            if (lastDate != today) {
-                prefs.setLastActiveDate(today)
-            }
+            prefs.setLastActiveDate(today)
+            if (rawDelta <= 0) return
 
-            if (deltaSteps <= 0 || deltaSteps > 5000) {
-                Log.d(TAG, "Ignored delta=$deltaSteps (totalSinceBoot=$totalSinceBoot, lastTotal=$lastTotal)")
-                return
-            }
-
+            // Limit by how many steps are possible in the time passed
             val lastStepTs = prefs.getLastStepTimestamp()
+            val gapSec = ((nowMs - lastStepTs) / 1000L).coerceAtLeast(1L)
+            val maxPossible = gapSec * MAX_STEPS_PER_SEC + BURST_ALLOWANCE
+            val deltaSteps = rawDelta.toLong().coerceAtMost(maxPossible).toInt()
             prefs.setLastStepTimestamp(nowMs)
 
-            val elapsedSec = ((nowMs - lastStepTs) / 1000L).toInt().coerceIn(1, 30)
+            val elapsedSec = gapSec.coerceAtMost(30L).toInt()
             val profile = prefs.getUserProfile()
             val existing = ensureTodayRow(today)
 
@@ -173,7 +200,7 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
                     dailyGoal = profile.dailyStepGoal
                 )
             )
-            Log.d(TAG, "Saved +$deltaSteps steps -> total today=$updatedSteps (spm=$spm)")
+            Log.d(TAG, "Saved +$deltaSteps (raw=$rawDelta, sensor=$totalSinceBoot) today=$updatedSteps")
         }
     }
 
@@ -199,6 +226,11 @@ class StepSensorManager private constructor(context: Context) : SensorEventListe
         mutex.withLock {
             val today = LocalDate.now().toString()
             val profile = prefs.getUserProfile()
+            if (lastRawSensorValue >= 0f) {
+                prefs.setLastSensorTotal(lastRawSensorValue)
+            }
+            needsBaselineAnchor = true
+            prefs.setLastActiveDate(today)
             dao.upsertDay(
                 DailyHealthEntity(
                     date = today,
