@@ -1,5 +1,9 @@
 ﻿package com.maheshgkraj.pulsestride.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -1031,6 +1035,7 @@ private fun ProfileCalibrationSheet(
     onResetToday: () -> Unit,
     onAddTestSteps: () -> Unit
 ) {
+    val context = LocalContext.current
     var heightText by remember { mutableStateOf(profile.heightCm.toInt().toString()) }
     var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
     var goalText by remember { mutableStateOf(profile.dailyStepGoal.toString()) }
@@ -1108,7 +1113,20 @@ private fun ProfileCalibrationSheet(
                 Text("+100 Test Steps (Verify UI & Export)", color = CyanAccent)
             }
 
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        context.startActivity(intent)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Allow Unrestricted Background", color = EmeraldPrimary)
+            }
+
             Spacer(Modifier.height(16.dp))
         }
     }
 }
+
