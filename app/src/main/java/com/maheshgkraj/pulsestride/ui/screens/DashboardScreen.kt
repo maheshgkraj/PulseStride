@@ -37,6 +37,8 @@ import com.maheshgkraj.pulsestride.data.CelebrationBannerState
 import com.maheshgkraj.pulsestride.data.DailyHealthEntity
 import com.maheshgkraj.pulsestride.data.DailyWellnessState
 import com.maheshgkraj.pulsestride.data.HealthBadge
+import com.maheshgkraj.pulsestride.data.MotivationBank
+import com.maheshgkraj.pulsestride.data.MotivationCardData
 import com.maheshgkraj.pulsestride.data.StreakStatus
 import com.maheshgkraj.pulsestride.data.UserHealthProfile
 import com.maheshgkraj.pulsestride.sensor.CadenceZone
@@ -80,6 +82,11 @@ fun DashboardScreen(
     onAdjustWeight: (Float) -> Unit
 ) {
     var showSettingsSheet by remember { mutableStateOf(false) }
+    val motivationCard = remember { MotivationBank.pickRandomCard() }
+    val lifetimeSteps = remember(recentHistory) { recentHistory.sumOf { it.steps } }
+    val lifetimeKm = remember(recentHistory) {
+        recentHistory.sumOf { it.distanceMeters.toDouble() }.toFloat() / 1000f
+    }
 
     val steps = todayHealth?.steps ?: 0
     val goal = todayHealth?.dailyGoal ?: userProfile.dailyStepGoal
@@ -145,6 +152,12 @@ fun DashboardScreen(
                 if (!liveMetrics.sensorAvailable) {
                     NoSensorBanner()
                 }
+
+                DailyMotivationHeroCard(
+                    card = motivationCard,
+                    lifetimeSteps = lifetimeSteps,
+                    lifetimeKm = lifetimeKm
+                )
 
                 StreakStatusBanner(streakStatus = streakStatus)
 
@@ -1130,3 +1143,90 @@ private fun ProfileCalibrationSheet(
     }
 }
 
+
+@Composable
+private fun DailyMotivationHeroCard(
+    card: MotivationCardData,
+    lifetimeSteps: Int,
+    lifetimeKm: Float
+) {
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(card.topColor, card.bottomColor)
+                    )
+                )
+        ) {
+            // Custom vector landscape backdrop
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    color = card.accentColor.copy(alpha = 0.22f),
+                    radius = h * 0.42f,
+                    center = Offset(w * 0.86f, h * 0.28f)
+                )
+                drawCircle(
+                    color = card.accentColor.copy(alpha = 0.14f),
+                    radius = h * 0.65f,
+                    center = Offset(w * 0.12f, h * 1.12f)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TODAY'S MOTIVATION",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = card.accentColor,
+                        letterSpacing = 1.sp
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.30f)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "Total: %,d • %.1f km", lifetimeSteps, lifetimeKm),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "\"${card.quote}\"",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        text = "— ${card.author}",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                }
+            }
+        }
+    }
+}

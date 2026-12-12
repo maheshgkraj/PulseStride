@@ -65,7 +65,7 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
     val todayHealth: StateFlow<DailyHealthEntity?> = dao.observeDay(todayStr)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(120)
+    val recentHistory: StateFlow<List<DailyHealthEntity>> = dao.observeRecentDays(3650)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val wellnessState: StateFlow<DailyWellnessState> = wellnessStore.wellnessFlow
@@ -364,4 +364,5 @@ class PulseStrideViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
     }
 }
+
 

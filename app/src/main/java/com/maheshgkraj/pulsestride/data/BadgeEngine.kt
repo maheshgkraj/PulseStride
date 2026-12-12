@@ -120,12 +120,15 @@ object BadgeEngine {
     )
 
     private val distanceKmMilestones = listOf(
+        5f to "5 km Starter",
         10f to "10 km Trail",
+        25f to "25 km Pacer",
         50f to "50 km Explorer",
         100f to "100 km Century",
         250f to "250 km Trekker",
         500f to "500 km Voyager",
-        1000f to "1,000 km Grand Tour"
+        1000f to "1,000 km Grand Tour",
+        5000f to "5,000 km Legend"
     )
 
     fun evaluateBadges(history: List<DailyHealthEntity>, fallbackGoal: Int = 8000): List<HealthBadge> {
@@ -180,3 +183,4 @@ class CelebrationStore(private val context: Context) {
         }
     }
 }
+
