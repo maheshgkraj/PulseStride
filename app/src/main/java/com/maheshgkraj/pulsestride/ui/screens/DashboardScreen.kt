@@ -174,9 +174,9 @@ fun DashboardScreen(
                     BiometricMetricCard(
                         modifier = Modifier.weight(1f),
                         dotColor = AmberCardio,
-                        tag = "CARDIO",
+                        tag = "ACTIVE",
                         value = "$activeMin min",
-                        label = "Brisk Zone"
+                        label = "Brisk pace"
                     )
                     BiometricMetricCard(
                         modifier = Modifier.weight(1f),
@@ -288,7 +288,7 @@ private fun StreakStatusBanner(streakStatus: StreakStatus) {
                             "Don't lose it! %,d steps left today.",
                             streakStatus.stepsNeededToday
                         )
-                        streakStatus.todayCompleted -> "Today's goal locked in • Best: ${streakStatus.longestStreak} days"
+                        streakStatus.todayCompleted -> "Today's goal locked in"
                         else -> "Hit your daily goal to reach a ${streakStatus.nextMilestoneDays}-day streak"
                     },
                     fontSize = 12.sp,
@@ -783,7 +783,7 @@ private fun HeroStepRingCard(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${(progress * 100).toInt()}%",
+                        text = if (steps >= goal) "Goal achieved" else "${(progress * 100).toInt()}%",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldPrimary
@@ -1157,7 +1157,7 @@ private fun DailyMotivationHeroCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
+                .heightIn(min = 148.dp)
                 .background(
                     Brush.linearGradient(
                         colors = listOf(card.topColor, card.bottomColor)
@@ -1165,7 +1165,7 @@ private fun DailyMotivationHeroCard(
                 )
         ) {
             // Custom vector landscape backdrop
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
                 drawCircle(
@@ -1182,9 +1182,9 @@ private fun DailyMotivationHeroCard(
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(18.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1230,3 +1230,4 @@ private fun DailyMotivationHeroCard(
         }
     }
 }
+

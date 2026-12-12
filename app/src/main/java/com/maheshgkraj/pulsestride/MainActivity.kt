@@ -17,6 +17,7 @@ import com.maheshgkraj.pulsestride.sensor.StepTrackingService
 import com.maheshgkraj.pulsestride.ui.PulseStrideViewModel
 import com.maheshgkraj.pulsestride.ui.screens.DashboardScreen
 import com.maheshgkraj.pulsestride.ui.screens.ReportScreen
+import com.maheshgkraj.pulsestride.ui.screens.WelcomeScreen
 import com.maheshgkraj.pulsestride.ui.theme.PulseStrideTheme
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
                 val badges by vm.badges.collectAsState()
                 val streakStatus by vm.streakStatus.collectAsState()
 
+                var showWelcome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
                 var showReportScreen by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (showReportScreen) {
+                if (showWelcome) { WelcomeScreen(onDone = { showWelcome = false }) } else if (showReportScreen) {
                     ReportScreen(
                         history = recentHistory,
                         onBack = { showReportScreen = false }
@@ -151,3 +153,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
