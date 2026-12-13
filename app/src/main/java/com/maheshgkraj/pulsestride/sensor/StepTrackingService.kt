@@ -1,4 +1,4 @@
-﻿package com.maheshgkraj.pulsestride.sensor
+package com.maheshgkraj.pulsestride.sensor
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -154,18 +154,37 @@ class StepTrackingService : Service() {
         )
 
         val percent = ((steps.toFloat() / goal.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100)
-        val title = String.format(Locale.US, "%,d steps • %d kcal", steps, kcal)
-        val statusText = if (zone == CadenceZone.IDLE) {
-            String.format(Locale.US, "%.2f km • %d%% of %,d goal", distKm, percent, goal)
-        } else {
-            String.format(Locale.US, "%.2f km • %s (%d%%)", distKm, zone.label, percent)
+
+        // The badge grows as you walk
+        val badge = when {
+            percent >= 100 -> "\uD83C\uDFD4\uFE0F Summit"
+            percent >= 60 -> "\uD83C\uDF33 Strong"
+            percent >= 25 -> "\uD83C\uDF3F Growing"
+            else -> "\uD83C\uDF31 Sprout"
         }
+        val stepsText = String.format(Locale.US, "\uD83D\uDC5F %,d", steps)
+        val kcalText = String.format(Locale.US, "\uD83D\uDD25 %,d kcal", kcal)
+        var detail = String.format(Locale.US, "%.2f km \u2022 %d%% of %,d", distKm, percent, goal)
+        if (zone != CadenceZone.IDLE) detail += " \u2022 " + zone.label
+
+        fun card(layout: Int) = android.widget.RemoteViews(packageName, layout).apply {
+            setTextViewText(com.maheshgkraj.pulsestride.R.id.ps_badge, badge)
+            setTextViewText(com.maheshgkraj.pulsestride.R.id.ps_steps, stepsText)
+            setTextViewText(com.maheshgkraj.pulsestride.R.id.ps_kcal, kcalText)
+            setProgressBar(com.maheshgkraj.pulsestride.R.id.ps_progress, 100, percent, false)
+        }
+        val small = card(com.maheshgkraj.pulsestride.R.layout.ps_notif_small)
+        val big = card(com.maheshgkraj.pulsestride.R.layout.ps_notif_big)
+        big.setTextViewText(com.maheshgkraj.pulsestride.R.id.ps_detail, detail)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle(title)
-            .setContentText(statusText)
-            .setProgress(goal, steps.coerceAtMost(goal), false)
+            .setSmallIcon(com.maheshgkraj.pulsestride.R.drawable.ic_stat_pulse)
+            .setColor(0xFF10B981.toInt())
+            .setContentTitle("PulseStride")
+            .setContentText(stepsText + "  " + kcalText)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(small)
+            .setCustomBigContentView(big)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
